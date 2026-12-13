@@ -136,7 +136,18 @@ gopeed.events.onResolve(async ctx => {
       name: "123Pan",
       files
     };
-  } catch (e) {
-    throw new Error("123Pan: " + String(e.message || e));
+   } catch (e) {
+    const msg = String(e.message || e)
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 100);
+
+    ctx.res = {
+      name: "123Pan Diagnostic",
+      files: [{
+        name: "API_ERROR_" + msg + ".txt",
+        size: 1,
+        req: { url: "https://example.com/" }
+      }]
+    };
   }
 });
