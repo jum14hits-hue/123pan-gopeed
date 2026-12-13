@@ -1,0 +1,22 @@
+
+{
+  "id": "pan123",
+  "name": "123云盘",
+  "author": "custom",
+  "title": "123Pan Fixed",
+  "description": "解析 123Pan 分享链接，包括 share.123pan.cn",
+  "version": "1.1.0",
+  "scripts": [
+    {
+      "event": "onResolve",
+      "match": {
+        "urls": [
+          "*://www.123pan.com/s/*",
+          "*://123pan.com/s/*",
+          "*://*.share.123pan.cn/123pan/*"
+        ]
+      },
+      "entry": "index.js"
+    }
+  ]
+}
