@@ -32,75 +32,111 @@ function signedUrl(raw) {
   return u.toString();
 }
 
+async function apiRequest(path, params, body) {
+  const u = new URL("https://yun.123pan.com/b/api/" + path);
+  if (params) {
+    for (const [k,v] of Object.entries(params))
+      u.searchParams.set(k, String(v));
+  }
+
+  const headers = {
+    Origin: "https://yun.123pan.com",
+    Referer: "https://yun.123pan.com/",
+    "User-Agent": "Mozilla/5.0",
+    Platform: "web",
+    "App-Version": "3"
+  };
+
+  if (body) headers["Content-Type"] = "application/json";
+
+  const res = await fetch(signedUrl(u.toString()), {
+    method: body ? "POST" : "GET",
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  });
+
+  if (!res.ok) throw new Error("HTTP_" + res.status);
+
+  const json = await res.json();
+  if (json.code !== 0 && json.code !== 200)
+    throw new Error("API_" + json.code + "_" + (json.message || "ERROR"));
+
+  return json;
+}
+
+async function getDownloadUrl(shareKey, password, file) {
+  const json = await apiRequest("share/download/info", null, {
+    shareKey,
+    SharePwd: password,
+    etag: file.Etag || "",
+    fileId: file.FileId,
+    s3keyFlag: file.S3KeyFlag || "",
+    size: file.Size
+  });
+
+  let url = json.data?.DownloadURL || "";
+  if (!url) throw new Error("DOWNLOAD_URL_EMPTY");
+
+  try {
+    const u = new URL(url);
+    const encoded = u.searchParams.get("params");
+    if (encoded) url = atob(encoded);
+  } catch (_) {}
+
+  return url;
+}
+
 gopeed.events.onResolve(async ctx => {
-  let resultName = "API_UNKNOWN";
   try {
     const original = new URL(ctx.req.url);
-    const match = decodeURIComponent(original.pathname).match(/\/123pan\/([A-Za-z0-9_-]+)/)
-      || original.pathname.match(/\/s\/([A-Za-z0-9_-]+)/);
+    const match =
+      decodeURIComponent(original.pathname).match(/\/123pan\/([A-Za-z0-9_-]+)/) ||
+      original.pathname.match(/\/s\/([A-Za-z0-9_-]+)/);
 
     if (!match) throw new Error("SHARE_KEY_NOT_FOUND");
 
     const shareKey = match[1];
-    const password = original.searchParams.get("pwd")
-      || original.searchParams.get("password") || "";
+    const password =
+      original.searchParams.get("pwd") ||
+      original.searchParams.get("password") || "";
 
-    const apiUrl = new URL("https://yun.123pan.com/b/api/share/get");
-    const params = {
-      limit: "100",
-      next: "0",
+    const json = await apiRequest("share/get", {
+      limit: 100,
+      next: 0,
       orderBy: "file_id",
       orderDirection: "desc",
-      parentFileId: "0",
-      Page: "1",
+      parentFileId: 0,
+      Page: 1,
       shareKey,
       SharePwd: password
-    };
-
-    for (const [k,v] of Object.entries(params))
-      apiUrl.searchParams.set(k,v);
-
-    const response = await fetch(signedUrl(apiUrl.toString()), {
-      headers: {
-        Origin: "https://yun.123pan.com",
-        Referer: "https://yun.123pan.com/",
-        "User-Agent": "Mozilla/5.0",
-        Platform: "web",
-        "App-Version": "3"
-      }
     });
 
-    if (!response.ok)
-      throw new Error("HTTP_" + response.status);
-
-    const json = await response.json();
-    if (json.code !== 0 && json.code !== 200)
-      throw new Error("API_" + json.code + "_" + (json.message || "NO_MESSAGE"));
-
     const list = json.data?.InfoList || [];
-    if (!list.length) throw new Error("API_OK_BUT_EMPTY_FILE_LIST");
+    const files = [];
 
-    resultName = "API_OK_" + list.length + "_FILES";
-    ctx.res = {
-      name: "123Pan Diagnostic",
-      files: list.map(f => ({
-        name: "FOUND_" + String(f.FileName || "unnamed").replace(/[\\/:*?"<>|]/g, "_"),
+    for (const f of list) {
+      if (Number(f.Type) === 1) continue;
+
+      const url = await getDownloadUrl(shareKey, password, f);
+      files.push({
+        name: f.FileName || "123pan_file",
         size: Number(f.Size || 0),
-        req: { url: "https://example.com/" }
-      }))
-    };
-    return;
-  } catch (e) {
-    resultName = "API_ERROR_" + String(e.message || e)
-      .replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
-  }
+        req: {
+          url,
+          headers: {
+            Referer: "https://yun.123pan.com/"
+          }
+        }
+      });
+    }
 
-  ctx.res = {
-    name: "123Pan Diagnostic",
-    files: [{
-      name: resultName + ".txt",
-      size: 1,
-      req: { url: "https://example.com/" }
-    }]
-  };
+    if (!files.length) throw new Error("NO_DOWNLOADABLE_FILES");
+
+    ctx.res = {
+      name: "123Pan",
+      files
+    };
+  } catch (e) {
+    throw new Error("123Pan: " + String(e.message || e));
+  }
 });
