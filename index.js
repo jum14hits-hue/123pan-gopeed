@@ -112,7 +112,20 @@ gopeed.events.onResolve(async ctx => {
     });
 
     const list = json.data?.InfoList || [];
-    const files = [];
+
+if (!list.length) {
+  throw new Error("INFO_LIST_EMPTY");
+}
+
+if (list.every(f => Number(f.Type) === 1)) {
+  const details = list.map(f =>
+    `${f.FileName}_TYPE_${f.Type}_ID_${f.FileId}`
+  ).join("__");
+
+  throw new Error("ONLY_FOLDERS_" + details);
+}
+
+const files = [];
 
     for (const f of list) {
       if (Number(f.Type) === 1) continue;
