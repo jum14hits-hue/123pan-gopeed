@@ -5,7 +5,7 @@
   "author": "custom",
   "title": "123Pan Fixed",
   "description": "解析 123Pan 分享链接，包括 share.123pan.cn",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "scripts": [
     {
       "event": "onResolve",
