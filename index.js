@@ -40,8 +40,8 @@ function signedUrl(rawUrl) {
     [stamp, random, u.pathname, "web", "3", timeSign].join("|")
   ));
 
-  u.searchParams.set(timeSign, `${stamp}-${random}-${dataSign}`);
-  return u.toString();
+  u.searchParams.set("timeSign", `${stamp}-${random}-${dataSign}`);
+  
 }
 
 async function api(path, params = {}, method = "GET", body = null) {
