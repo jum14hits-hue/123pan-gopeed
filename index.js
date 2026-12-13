@@ -34,6 +34,7 @@ function signedUrl(raw) {
 
 async function apiRequest(path, params, body) {
   const u = new URL("https://yun.123pan.com/b/api/" + path);
+
   if (params) {
     for (const [k,v] of Object.entries(params))
       u.searchParams.set(k, String(v));
@@ -58,10 +59,65 @@ async function apiRequest(path, params, body) {
   if (!res.ok) throw new Error("HTTP_" + res.status);
 
   const json = await res.json();
+
   if (json.code !== 0 && json.code !== 200)
     throw new Error("API_" + json.code + "_" + (json.message || "ERROR"));
 
   return json;
+}
+
+async function getFolderFiles(shareKey, password, parentId, path, depth = 0) {
+  if (depth > 15) throw new Error("FOLDER_DEPTH_LIMIT");
+
+  const results = [];
+  let page = 1;
+
+  while (page <= 100) {
+    const json = await apiRequest("share/get", {
+      limit: 100,
+      next: 0,
+      orderBy: "file_id",
+      orderDirection: "desc",
+      parentFileId: parentId,
+      Page: page,
+      shareKey,
+      SharePwd: password
+    });
+
+    const list = json.data?.InfoList || [];
+
+    for (const f of list) {
+      const currentPath = path
+        ? path + "/" + f.FileName
+        : f.FileName;
+
+      if (Number(f.Type) === 1) {
+        const children = await getFolderFiles(
+          shareKey,
+          password,
+          f.FileId,
+          currentPath,
+          depth + 1
+        );
+        results.push(...children);
+      } else {
+        results.push({
+          file: f,
+          path: currentPath
+        });
+      }
+    }
+
+    if (
+      list.length === 0 ||
+      json.data?.Next === "-1" ||
+      json.data?.Next === -1
+    ) break;
+
+    page++;
+  }
+
+  return results;
 }
 
 async function getDownloadUrl(shareKey, password, file) {
@@ -75,6 +131,7 @@ async function getDownloadUrl(shareKey, password, file) {
   });
 
   let url = json.data?.DownloadURL || "";
+
   if (!url) throw new Error("DOWNLOAD_URL_EMPTY");
 
   try {
@@ -89,6 +146,7 @@ async function getDownloadUrl(shareKey, password, file) {
 gopeed.events.onResolve(async ctx => {
   try {
     const original = new URL(ctx.req.url);
+
     const match =
       decodeURIComponent(original.pathname).match(/\/123pan\/([A-Za-z0-9_-]+)/) ||
       original.pathname.match(/\/s\/([A-Za-z0-9_-]+)/);
@@ -100,40 +158,28 @@ gopeed.events.onResolve(async ctx => {
       original.searchParams.get("pwd") ||
       original.searchParams.get("password") || "";
 
-    const json = await apiRequest("share/get", {
-      limit: 100,
-      next: 0,
-      orderBy: "file_id",
-      orderDirection: "desc",
-      parentFileId: 0,
-      Page: 1,
+    const allFiles = await getFolderFiles(
       shareKey,
-      SharePwd: password
-    });
+      password,
+      "0",
+      ""
+    );
 
-    const list = json.data?.InfoList || [];
+    if (!allFiles.length)
+      throw new Error("FOLDER_CONTAINS_NO_FILES");
 
-if (!list.length) {
-  throw new Error("INFO_LIST_EMPTY");
-}
+    const files = [];
 
-if (list.every(f => Number(f.Type) === 1)) {
-  const details = list.map(f =>
-    `${f.FileName}_TYPE_${f.Type}_ID_${f.FileId}`
-  ).join("__");
+    for (const item of allFiles) {
+      const url = await getDownloadUrl(
+        shareKey,
+        password,
+        item.file
+      );
 
-  throw new Error("ONLY_FOLDERS_" + details);
-}
-
-const files = [];
-
-    for (const f of list) {
-      if (Number(f.Type) === 1) continue;
-
-      const url = await getDownloadUrl(shareKey, password, f);
       files.push({
-        name: f.FileName || "123pan_file",
-        size: Number(f.Size || 0),
+        name: item.path,
+        size: Number(item.file.Size || 0),
         req: {
           url,
           headers: {
@@ -143,13 +189,12 @@ const files = [];
       });
     }
 
-    if (!files.length) throw new Error("NO_DOWNLOADABLE_FILES");
-
     ctx.res = {
       name: "123Pan",
       files
     };
-   } catch (e) {
+
+  } catch (e) {
     const msg = String(e.message || e)
       .replace(/[^a-zA-Z0-9_-]/g, "_")
       .slice(0, 100);
@@ -159,7 +204,9 @@ const files = [];
       files: [{
         name: "API_ERROR_" + msg + ".txt",
         size: 1,
-        req: { url: "https://example.com/" }
+        req: {
+          url: "https://example.com/"
+        }
       }]
     };
   }
