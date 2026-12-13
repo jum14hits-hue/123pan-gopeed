@@ -346,7 +346,6 @@ gopeed.events.onResolve(async ctx => {
       }]
     };
   }
-});
 
   const sign = String(
     crc32(`${seconds}|${random}|${path}|android|61|${y}`)
