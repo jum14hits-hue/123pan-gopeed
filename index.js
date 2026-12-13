@@ -1,4 +1,15 @@
 
 gopeed.events.onResolve(async ctx => {
-  throw new Error("123PAN_EXTENSION_CALLED");
+  ctx.res = {
+    name: "123Pan Extension Test",
+    files: [
+      {
+        name: "EXTENSION_CALLED.txt",
+        size: 1,
+        req: {
+          url: "https://example.com/extension-test.txt"
+        }
+      }
+    ]
+  };
 });
